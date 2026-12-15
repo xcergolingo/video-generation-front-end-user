@@ -161,6 +161,18 @@
         gap: 12px;
       }
 
+      .lesson {
+        border: 1px solid var(--stroke);
+        border-radius: 14px;
+        background: var(--panel-2);
+        padding: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .lesson dt { font-weight: 750; }
+      .lesson dd { margin: 4px 0 12px; }
+      .lesson dl { margin: 0; }
+
       .meta {
         display: flex;
         flex-wrap: wrap;
@@ -303,6 +315,14 @@
         background: #000;
       }
 
+      #youtube-video {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        border: 0;
+        border-radius: 12px;
+      }
+
       footer {
         padding: 14px 2px 0;
         color: var(--muted);
@@ -350,7 +370,17 @@
 
           <div class="video-frame" id="video-frame" hidden>
             <video id="video" controls playsinline preload="metadata"></video>
+            <iframe id="youtube-video" title="GoLingo word video on YouTube" width="100%" height="220"
+                    allow="encrypted-media; picture-in-picture" allowfullscreen hidden></iframe>
           </div>
+
+          <section id="lesson" class="lesson" aria-label="Word lesson" hidden>
+            <dl>
+              <div id="definition-row" hidden><dt>Meaning</dt><dd id="definition" dir="auto"></dd></div>
+              <div id="example-row" hidden><dt>Example sentence</dt><dd id="example" dir="auto"></dd></div>
+            </dl>
+            <a id="lesson-search" hidden>Open in GoLingo Search</a>
+          </section>
 
           <div id="message" class="hint" aria-live="polite"></div>
 
@@ -498,9 +528,19 @@
         $("subtitle").textContent = "Watch a video to practice pronouncing this word.";
       }
 
-      function showVideo(url) {
+      function showVideo(url, youtubeId) {
         const video = $("video");
-        video.src = url;
+        const youtube = $("youtube-video");
+        if (/^[A-Za-z0-9_-]{11}$/.test(youtubeId || "")) {
+          youtube.src = `https://www.youtube.com/embed/${youtubeId}`;
+          youtube.hidden = false;
+          video.hidden = true;
+        } else if (url) {
+          video.src = url;
+          video.hidden = false;
+        } else {
+          return;
+        }
         $("video-frame").hidden = false;
       }
 
@@ -508,12 +548,36 @@
         const video = $("video");
         video.removeAttribute("src");
         video.load();
+        $("youtube-video").removeAttribute("src");
+        $("youtube-video").hidden = true;
         $("video-frame").hidden = true;
       }
 
       function isUnsupportedLookupError(err) {
         const status = Number(err?.status || 0);
         return status === 404 || status === 405;
+      }
+
+      function renderLesson(lesson) {
+        const definition = typeof lesson?.definition === "string" ? lesson.definition.trim() : "";
+        const example = typeof lesson?.example_sentence === "string" ? lesson.example_sentence.trim() : "";
+        $("lesson").hidden = !definition && !example;
+        $("definition-row").hidden = !definition;
+        $("example-row").hidden = !example;
+        $("definition").textContent = definition;
+        $("example").textContent = example;
+        if (example) $("subtitle").textContent = "Hear the word and see how it’s used.";
+        const link = $("lesson-search");
+        link.hidden = true;
+        link.removeAttribute("href");
+        if (!example || !lesson?.search_url) return;
+        try {
+          const url = new URL(lesson.search_url);
+          if (url.origin === "https://search.golingoapp.com") {
+            link.href = url.href;
+            link.hidden = false;
+          }
+        } catch { /* The lesson still works when Search is unavailable. */ }
       }
 
       function extractVideoFromLookupResponse(data) {
@@ -529,20 +593,20 @@
           const createdAt = item?.created_at ? String(item.created_at) : "";
           const operationId = item?.operation_id ? String(item.operation_id) : "";
           if (s3Key && typeof s3Key === "string") {
-            return { found: true, videoUrl: buildVideoUrl(s3Key), createdAt, operationId };
+            return { found: true, videoUrl: buildVideoUrl(s3Key), createdAt, operationId, lesson: item };
           }
-          return { found: true, createdAt, operationId };
+          return { found: true, createdAt, operationId, lesson: item };
         }
 
         // Fallback: tolerate object-shaped responses during rollout.
         const videoUrl = data?.video_url || data?.url || data?.video;
-        if (videoUrl && typeof videoUrl === "string") return { found: true, videoUrl };
+        if (videoUrl && typeof videoUrl === "string") return { found: true, videoUrl, lesson: data };
 
         const s3Key = data?.s3_key || data?.s3Key || data?.key || data?.item?.s3_key || data?.item?.s3Key;
-        if (s3Key && typeof s3Key === "string") return { found: true, videoUrl: buildVideoUrl(s3Key) };
+        if (s3Key && typeof s3Key === "string") return { found: true, videoUrl: buildVideoUrl(s3Key), lesson: data.item || data };
 
         const found = data?.found === true || data?.exists === true || data?.status === "ready";
-        if (found) return { found: true };
+        if (found) return { found: true, lesson: data.item || data };
 
         return { found: false };
       }
@@ -606,6 +670,7 @@
         renderHeader(request);
         loadPhonetic(request);
         hideVideo();
+        renderLesson(null);
 
         const message = $("message");
         const refreshButton = $("refresh-btn");
@@ -625,7 +690,8 @@
 
           if (result?.found) {
             generationRequested = false;
-            if (result.videoUrl) showVideo(result.videoUrl);
+            showVideo(result.videoUrl, result.lesson?.youtube_video_id);
+            renderLesson(result.lesson);
             setStatus("ok", "Ready");
             const when = result.createdAt ? ` (${result.createdAt})` : "";
             message.textContent = result.videoUrl
