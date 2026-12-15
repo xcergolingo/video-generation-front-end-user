@@ -648,8 +648,8 @@
             message.textContent = "Your video is being generated. Refresh in a few minutes to check.";
           } catch (error) {
             // A dropped response could still mean that Gemini accepted the job.
-            canRetryGeneration = Boolean(error.status && error.status < 500 && error.status !== 408)
-              || typeof error.body?.detail === "string";
+            canRetryGeneration = error.status !== 408 && error.status !== 504 &&
+              (Boolean(error.status && error.status < 500) || typeof error.body?.detail === "string");
             if (canRetryGeneration) {
               generationRequested = false;
               refreshButton.textContent = "Try Again";
