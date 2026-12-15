@@ -469,7 +469,9 @@
         }
 
         if (!res.ok) {
-          const message = (json && (json.message || json.error)) ? (json.message || json.error) : `HTTP ${res.status}`;
+          const detail = typeof json?.detail === "string" ? json.detail : json?.detail?.[0]?.msg;
+          const message = [detail, json?.message, json?.error]
+            .find((value) => typeof value === "string" && value.trim()) || `HTTP ${res.status}`;
           const err = new Error(message);
           err.status = res.status;
           err.body = json;
@@ -481,8 +483,7 @@
       function readParams() {
         const params = new URLSearchParams(location.search);
 
-        const rawLanguage = (params.get("lang") || "").trim();
-        const language = rawLanguage.toLowerCase() === "english" ? "English" : "English";
+        const language = params.get("lang")?.trim() || params.get("language")?.trim() || "English";
 
         const rawWord = (params.get("word") || "").trim();
         const word = rawWord || "apple";
@@ -494,7 +495,7 @@
         $("language-pill").textContent = language;
         $("title").textContent = `“${word}”`;
         $("phonetic").textContent = "";
-        $("subtitle").textContent = "Loads an existing video.";
+        $("subtitle").textContent = "Watch a video to practice pronouncing this word.";
       }
 
       function showVideo(url) {
@@ -597,7 +598,8 @@
         await postJson(`${API_BASE}/feedback`, { ...request, feedback });
       }
 
-      let generationQueuedForThisWord = false;
+      let generationRequested = false;
+      let canRetryGeneration = false;
 
       async function loadOnce({ allowQueueGeneration }) {
         const request = readParams();
@@ -605,81 +607,70 @@
         loadPhonetic(request);
         hideVideo();
 
+        const message = $("message");
+        const refreshButton = $("refresh-btn");
+        canRetryGeneration = false;
         setStatus("", "Checking library…");
-        $("message").textContent = "";
-        $("refresh-btn").disabled = true;
+        message.textContent = "";
+        refreshButton.textContent = "Refresh";
+        refreshButton.disabled = true;
 
         try {
-          const result = await lookupVideo(request);
-          if (result.found && result.videoUrl) {
-            showVideo(result.videoUrl);
+          let result;
+          try {
+            result = await lookupVideo(request);
+          } catch (error) {
+            if (!isUnsupportedLookupError(error)) throw error;
+          }
+
+          if (result?.found) {
+            generationRequested = false;
+            if (result.videoUrl) showVideo(result.videoUrl);
             setStatus("ok", "Ready");
             const when = result.createdAt ? ` (${result.createdAt})` : "";
-            $("message").textContent = `Found an existing video.${when}`;
-            generationQueuedForThisWord = false;
+            message.textContent = result.videoUrl
+              ? `Found an existing video.${when}`
+              : "This video is currently unavailable.";
             return;
           }
 
-          if (result.found) {
-            setStatus("ok", "Ready");
-            const when = result.createdAt ? ` (${result.createdAt})` : "";
-            $("message").textContent = `Found an existing video, but it is missing an s3_key.${when}`;
-            generationQueuedForThisWord = false;
+          if (generationRequested || !allowQueueGeneration) {
+            setStatus("", generationRequested ? "Generating…" : "Not ready yet");
+            message.textContent = "The video isn’t ready yet. Refresh to check again.";
             return;
           }
 
-          if (!allowQueueGeneration || generationQueuedForThisWord) {
-            setStatus("", "Not ready yet");
-            $("message").textContent = "Not available yet. Try again later.";
-            return;
-          }
-
-          setStatus("", "Not found — queuing…");
-          $("message").textContent =
-            "We are generating AI teachters right now. Come back later, and check recent generations meanwhile.";
-          generationQueuedForThisWord = true;
-
+          setStatus("", "Queuing…");
+          generationRequested = true;
           try {
             await queueGeneration(request);
             setStatus("", "Generating…");
-          } catch (err) {
-            generationQueuedForThisWord = false;
-            $("message").textContent = "Could not start generation. Try again later.";
+            message.textContent = "Your video is being generated. Refresh in a few minutes to check.";
+          } catch (error) {
+            // A dropped response could still mean that Gemini accepted the job.
+            canRetryGeneration = Boolean(error.status && error.status < 500 && error.status !== 408)
+              || typeof error.body?.detail === "string";
+            if (canRetryGeneration) {
+              generationRequested = false;
+              refreshButton.textContent = "Try Again";
+            }
+            message.textContent = error.status
+              ? error.message
+              : "Could not confirm that generation started. Refresh to check.";
             setStatus("bad", "Error");
           }
-        } catch (err) {
-          if (isUnsupportedLookupError(err)) {
-            if (!allowQueueGeneration || generationQueuedForThisWord) {
-              setStatus("", "Not ready yet");
-              $("message").textContent = "Try again later.";
-              return;
-            }
-
-            setStatus("", "Queuing…");
-            $("message").textContent = "In generation — coming later.";
-            generationQueuedForThisWord = true;
-
-            try {
-              await queueGeneration(request);
-              setStatus("", "Generating…");
-            } catch (err2) {
-              generationQueuedForThisWord = false;
-              $("message").textContent = "Could not start generation. Try again later.";
-              setStatus("bad", "Error");
-            }
-            return;
-          }
-
-          $("message").textContent = "Something went wrong. Try again later.";
+        } catch (error) {
+          canRetryGeneration = allowQueueGeneration && !generationRequested;
+          message.textContent = error.status ? error.message : "Could not check the video library. Try again.";
           setStatus("bad", "Error");
         } finally {
-          $("refresh-btn").disabled = false;
+          refreshButton.disabled = false;
         }
       }
 
       initEmailJs();
 
-      $("refresh-btn").addEventListener("click", () => loadOnce({ allowQueueGeneration: false }));
+      $("refresh-btn").addEventListener("click", () => loadOnce({ allowQueueGeneration: canRetryGeneration }));
       $("thumbs-up-btn").addEventListener("click", async () => {
         $("thumbs-up-btn").disabled = true;
         $("thumbs-down-btn").disabled = true;
