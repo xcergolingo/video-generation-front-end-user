@@ -147,6 +147,26 @@
         gap: 12px;
       }
 
+      .search-form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+      }
+
+      .search-form input {
+        min-width: 0;
+        width: 100%;
+        padding: 10px 12px;
+        font: inherit;
+        font-size: 16px;
+        color: var(--text);
+        background: var(--panel-2);
+        border: 1px solid var(--stroke);
+        border-radius: 12px;
+      }
+
+      .search-form input:focus-visible { outline: none; box-shadow: var(--focus); }
+
       .pill {
         display: inline-flex;
         align-items: center;
@@ -231,13 +251,33 @@
       }
 
       .item-top {
-        padding: 10px 12px;
+        position: relative;
+        padding: 12px 38px 12px 12px;
         display: grid;
         grid-template-columns: minmax(0, 1fr);
         gap: 6px;
         border-bottom: 1px solid var(--stroke);
         background: color-mix(in srgb, var(--panel) 70%, transparent);
+        cursor: pointer;
+        list-style: none;
       }
+
+      .item-top::-webkit-details-marker { display: none; }
+      .item-top::marker { content: ""; }
+      .item-top::after {
+        content: "";
+        position: absolute;
+        right: 16px;
+        top: 17px;
+        width: 8px;
+        height: 8px;
+        border-right: 2px solid var(--muted);
+        border-bottom: 2px solid var(--muted);
+        transform: rotate(-45deg);
+      }
+      .item[open] > .item-top::after { transform: rotate(45deg); }
+      .item:not([open]) > .item-top { border-bottom: 0; }
+      .item-top:focus-visible { outline: none; box-shadow: inset var(--focus); }
 
       .item-top h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 
@@ -369,6 +409,11 @@
           </div>
         </div>
         <div class="card-body">
+          <form id="search-form" class="search-form" role="search">
+            <input id="search-input" type="search" placeholder="Search words or translations" aria-label="Search saved word videos" autocomplete="off" />
+            <button class="btn primary" type="submit">Search</button>
+          </form>
+          <div id="search-status" class="muted" aria-live="polite" hidden></div>
           <div id="recent-list" class="list" aria-live="polite"></div>
         </div>
       </main>
@@ -377,8 +422,8 @@
     </div>
 
     <template id="recent-card">
-      <article class="item">
-        <div class="item-top">
+      <details class="item">
+        <summary class="item-top">
           <div>
             <h3 class="word" dir="auto"></h3>
             <div class="phonetic" dir="auto" hidden></div>
@@ -388,7 +433,7 @@
             <span class="primary-language" hidden></span>
             <time class="created-at" hidden></time>
           </div>
-        </div>
+        </summary>
         <div class="item-body">
           <div class="video-frame" hidden>
             <video controls playsinline preload="metadata" hidden></video>
@@ -434,7 +479,7 @@
           </div>
           <div class="feedback-status muted" aria-live="polite" hidden></div>
         </div>
-      </article>
+      </details>
     </template>
 
     <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js" defer></script>
@@ -456,8 +501,12 @@
         japanese: "ja", korean: "ko", norwegian: "no", polish: "pl", portuguese: "pt", romanian: "ro",
         russian: "ru", slovak: "sk", spanish: "es", swedish: "sv", thai: "th", turkish: "tr", ukrainian: "uk", vietnamese: "vi"
       };
-      let detailObserver = null;
       let recentVideos = [];
+      let entries = [];
+      let lessonCache = new Map();
+      let phoneticCache = new Map();
+      let searchTimer = 0;
+      let searchVersion = 0;
 
       function languageLabel(value) {
         return cleanText(value).replace(/\b[a-z]/g, letter => letter.toUpperCase());
@@ -556,6 +605,11 @@
         return cache.get(key);
       }
 
+      function lookupVideoRecords(request, cache) {
+        const key = JSON.stringify([request.word, request.language, request.primary_language || ""].map(value => cleanText(value).toLowerCase()));
+        return cachedRequest(cache, key, () => postJson(`${API_BASE}/lookup`, request));
+      }
+
       async function lookupSavedLesson(row, cache) {
         if (row.operation_id && lessonFields.every(field => Object.hasOwn(row, field))) return row;
         const partialLesson = lessonFields.some(field => cleanText(row[field])) ? row : null;
@@ -563,7 +617,7 @@
         const request = { word: row.word, language: row.language };
         if (row.primary_language) request.primary_language = row.primary_language;
         try {
-          const data = await cachedRequest(cache, JSON.stringify(request), () => postJson(`${API_BASE}/lookup`, request));
+          const data = await lookupVideoRecords(request, cache);
           const records = lookupRows(data);
           return records.find(record => row.s3_key && record.s3_key === row.s3_key)
             || records.find(record => row.operation_id && record.operation_id === row.operation_id)
@@ -753,78 +807,197 @@
         group.hidden = false;
       }
 
-      async function loadCardDetails(card, row, lessonCache, phoneticCache) {
-        if (!card.isConnected) return;
-        loadPhonetic(card, row, phoneticCache);
+      function ensureSavedLesson(entry) {
+        if (entry.record !== undefined) return Promise.resolve(entry.record);
+        if (!entry.lookup) {
+          entry.lookup = lookupSavedLesson(entry.row, lessonCache).then(record => {
+            entry.record = record;
+            return record;
+          }).finally(() => { entry.lookup = null; });
+        }
+        return entry.lookup;
+      }
+
+      function pauseCard(card) {
+        card.querySelector("video").pause();
+        const youtube = card.querySelector("iframe");
+        if (!youtube.hidden) {
+          youtube.removeAttribute("src");
+          youtube.hidden = true;
+        }
+      }
+
+      async function loadCardDetails(entry) {
+        const { card, row } = entry;
+        if (!card.isConnected || !card.open || card.hidden) return;
+        renderVideo(card, row, entry.record || {});
+        if (entry.detailsLoaded || entry.detailsLoading) return;
+        entry.detailsLoading = true;
         const status = card.querySelector(".lesson-status");
+        status.hidden = false;
+        status.textContent = "Loading saved lesson…";
+        loadPhonetic(card, row, phoneticCache);
         try {
-          const record = await lookupSavedLesson(row, lessonCache);
+          const record = await ensureSavedLesson(entry);
           if (!card.isConnected) return;
           if (!record) {
             status.textContent = "Saved lesson details are unavailable for this video.";
+            entry.detailsLoaded = true;
             return;
           }
-          renderVideo(card, row, record);
+          if (card.open && !card.hidden) renderVideo(card, row, record);
           renderLesson(card, row, record);
           installFeedbackActions(card, row, record);
+          entry.detailsLoaded = true;
         } catch {
           if (card.isConnected) status.textContent = "Could not load the saved lesson. Refresh to try again.";
+        } finally {
+          entry.detailsLoading = false;
         }
+      }
+
+      function addRecentCard(row, searchResult = false) {
+        const card = $("recent-card").content.firstElementChild.cloneNode(true);
+        card.querySelector(".word").textContent = cleanText(row.word) || "Unknown word";
+        card.querySelector(".learning-language").textContent = languageLabel(row.language);
+        const primary = card.querySelector(".primary-language");
+        primary.textContent = `Primary: ${languageLabel(row.primary_language)}`;
+        primary.hidden = !row.primary_language;
+        const time = card.querySelector(".created-at");
+        time.textContent = row.created_at ? formattedDate(row.created_at) : "";
+        time.hidden = !row.created_at;
+        if (row.created_at) time.dateTime = row.created_at;
+        const open = card.querySelector(".open-lesson");
+        open.href = wordPageUrl(row);
+        open.hidden = !row.word || !row.language;
+        const entry = {
+          row, card, searchResult,
+          record: row.operation_id && lessonFields.every(field => Object.hasOwn(row, field)) ? row : undefined,
+          lookup: null, detailsLoaded: false, detailsLoading: false
+        };
+        entries.push(entry);
+        card.addEventListener("toggle", () => {
+          if (card.open && !card.hidden) loadCardDetails(entry);
+          else pauseCard(card);
+        });
+        $("recent-list").appendChild(card);
+        return entry;
+      }
+
+      function searchText(value) {
+        return cleanText(value).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
+      }
+
+      function matchesSearch(entry, query) {
+        if (!query) return true;
+        const { row, record } = entry;
+        const values = [row.word, row.language, row.primary_language, ...lessonFields.map(field => record?.[field] || row[field])];
+        const haystack = searchText(values.filter(Boolean).join(" "));
+        return query.split(/\s+/).every(term => haystack.includes(term));
+      }
+
+      function canSearchOlderWord(value) {
+        return Boolean(readParams().language && value && !/\s/.test(value));
+      }
+
+      function filterCards({ searching = false, olderChecked = false, incomplete = false } = {}) {
+        const value = cleanText($("search-input").value);
+        const query = searchText(value);
+        let count = 0;
+        for (const entry of entries) {
+          const visible = query ? matchesSearch(entry, query) : !entry.searchResult;
+          entry.card.hidden = !visible;
+          if (visible) count++;
+          else if (entry.card.open) {
+            entry.card.open = false;
+            pauseCard(entry.card);
+          }
+        }
+        const empty = $("recent-list").querySelector(".empty-list");
+        if (empty) empty.hidden = Boolean(query || count);
+        const status = $("search-status");
+        status.hidden = !query;
+        if (!query) return;
+        const matches = `${count} matching video${count === 1 ? "" : "s"}`;
+        if (searching) status.textContent = `${matches} · Searching saved lessons…`;
+        else if (incomplete) status.textContent = `${matches} · Some saved lessons could not be searched.`;
+        else if (count) status.textContent = matches;
+        else if (!olderChecked && canSearchOlderWord(value)) status.textContent = "No recent matches. Tap Search to look up a saved word.";
+        else status.textContent = "No matching saved videos.";
+      }
+
+      async function searchOlderWord(value, version) {
+        const { language, primary_language } = readParams();
+        const request = { word: value, language };
+        if (primary_language) request.primary_language = primary_language;
+        const data = await lookupVideoRecords(request, lessonCache);
+        if (version !== searchVersion) return;
+        for (const record of lookupRows(data)) {
+          if (!record?.word || !record.language || !record.s3_key || searchText(record.word) !== searchText(value)) continue;
+          const existing = entries.find(entry => entry.row.s3_key === record.s3_key);
+          if (existing) {
+            if (!existing.record) {
+              existing.record = record;
+              existing.detailsLoaded = false;
+              if (existing.card.open && !existing.card.hidden) loadCardDetails(existing);
+            }
+          } else {
+            addRecentCard(record, true).record = record;
+          }
+        }
+      }
+
+      async function completeSearch(version, submitted) {
+        const value = cleanText($("search-input").value);
+        const query = searchText(value);
+        if (!query || version !== searchVersion) return;
+        const candidates = entries.filter(entry => entry.record === undefined && !matchesSearch(entry, query));
+        const checkOlder = submitted && canSearchOlderWord(value);
+        let next = 0;
+        let incomplete = false;
+        const tasks = Array.from({ length: Math.min(4, candidates.length) }, async () => {
+          while (next < candidates.length && version === searchVersion) {
+            const entry = candidates[next++];
+            try { await ensureSavedLesson(entry); }
+            catch { incomplete = true; }
+            if (version === searchVersion) filterCards({ searching: true });
+          }
+        });
+        if (checkOlder) tasks.push(searchOlderWord(value, version).catch(() => { incomplete = true; }));
+        await Promise.all(tasks);
+        if (version === searchVersion) filterCards({ olderChecked: checkOlder, incomplete });
+      }
+
+      function startSearch(submitted = false) {
+        clearTimeout(searchTimer);
+        const version = ++searchVersion;
+        const query = searchText($("search-input").value);
+        const searching = Boolean(query && (entries.some(entry => entry.record === undefined && !matchesSearch(entry, query)) || submitted && canSearchOlderWord(query)));
+        filterCards({ searching });
+        if (!searching) return;
+        if (submitted) completeSearch(version, true);
+        else searchTimer = setTimeout(() => completeSearch(version, false), 250);
       }
 
       function renderRecentList(videos) {
         const list = $("recent-list");
-        detailObserver?.disconnect();
+        clearTimeout(searchTimer);
+        searchVersion++;
+        entries.forEach(entry => pauseCard(entry.card));
+        entries = [];
+        lessonCache = new Map();
+        phoneticCache = new Map();
         list.replaceChildren();
         recentVideos = Array.isArray(videos) ? videos.filter(row => row && typeof row === "object") : [];
 
         if (!recentVideos.length) {
           const empty = document.createElement("div");
-          empty.className = "muted";
+          empty.className = "muted empty-list";
           empty.textContent = "No recent videos returned.";
           list.appendChild(empty);
-          return;
         }
-
-        const lessonCache = new Map();
-        const phoneticCache = new Map();
-        const pendingCards = new Map();
-        // Load the saved details as cards approach the viewport, and reuse identical lookups.
-        const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
-          for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
-            observer.unobserve(entry.target);
-            const load = pendingCards.get(entry.target);
-            pendingCards.delete(entry.target);
-            if (load) load();
-          }
-        }, { rootMargin: "400px 0px" }) : null;
-        detailObserver = observer;
-
-        for (const row of recentVideos) {
-          const card = $("recent-card").content.firstElementChild.cloneNode(true);
-          card.querySelector(".word").textContent = cleanText(row.word) || "Unknown word";
-          card.querySelector(".learning-language").textContent = languageLabel(row.language);
-          const primary = card.querySelector(".primary-language");
-          primary.textContent = `Primary: ${languageLabel(row.primary_language)}`;
-          primary.hidden = !row.primary_language;
-          const time = card.querySelector(".created-at");
-          time.textContent = row.created_at ? formattedDate(row.created_at) : "";
-          time.hidden = !row.created_at;
-          if (row.created_at) time.dateTime = row.created_at;
-          const open = card.querySelector(".open-lesson");
-          open.href = wordPageUrl(row);
-          open.hidden = !row.word || !row.language;
-          renderVideo(card, row);
-          list.appendChild(card);
-          const load = () => loadCardDetails(card, row, lessonCache, phoneticCache);
-          if (observer) {
-            pendingCards.set(card, load);
-            observer.observe(card);
-          } else {
-            load();
-          }
-        }
+        recentVideos.forEach(row => addRecentCard(row));
+        startSearch();
       }
 
       async function refreshRecent() {
@@ -839,7 +1012,11 @@
           renderRecentList(videos);
           setStatus("ok", "Loaded");
         } catch (err) {
-          detailObserver?.disconnect();
+          clearTimeout(searchTimer);
+          searchVersion++;
+          entries.forEach(entry => pauseCard(entry.card));
+          entries = [];
+          $("search-status").hidden = true;
           $("recent-list").replaceChildren();
           const msg = document.createElement("div");
           msg.className = "muted";
@@ -860,10 +1037,16 @@
           }
         } catch { /* The page can also be opened directly. */ }
         const { word, language, primary_language, record } = readParams();
-        const previous = word && language ? { word, language, primary_language, s3_key: record } : recentVideos.find(row => row?.word && row?.language);
+        const previous = word && language ? { word, language, primary_language, s3_key: record }
+          : recentVideos.find(row => row?.word && row?.language) || entries.find(entry => entry.row.word && entry.row.language)?.row;
         location.href = previous ? wordPageUrl(previous) : "index.html?saved=1";
       });
       $("refresh-btn").addEventListener("click", refreshRecent);
+      $("search-input").addEventListener("input", () => startSearch());
+      $("search-form").addEventListener("submit", event => {
+        event.preventDefault();
+        startSearch(true);
+      });
 
       document.addEventListener("DOMContentLoaded", initEmailJs, { once: true });
       refreshRecent();
