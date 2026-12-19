@@ -137,6 +137,7 @@
         font-size: 16px;
         letter-spacing: -0.2px;
         min-width: 0;
+        overflow-wrap: anywhere;
       }
 
       .title-block {
@@ -158,6 +159,8 @@
       .card-body {
         padding: 14px;
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        min-width: 0;
         gap: 12px;
       }
 
@@ -314,14 +317,20 @@
 
       video {
         width: 100%;
+        max-width: 100%;
         height: auto;
+        max-height: 65vh;
+        object-fit: contain;
+        display: block;
         border-radius: 12px;
         background: #000;
       }
 
       #youtube-video {
         width: 100%;
+        max-width: 100%;
         height: auto;
+        max-height: 65vh;
         aspect-ratio: 16 / 9;
         border: 0;
         border-radius: 12px;
@@ -620,6 +629,9 @@
           add.href = `GoLingo://add-sentence?text=${encodeURIComponent(example)}&language=${encodeURIComponent(languageCode)}`;
         }
         if (example) $("subtitle").textContent = "Hear the word and see how it’s used.";
+        if (example && location.hash === "#example-row") {
+          requestAnimationFrame(() => $("example-row").scrollIntoView({ block: "center" }));
+        }
         const link = $("lesson-search");
         link.hidden = true;
         link.removeAttribute("href");
@@ -633,7 +645,7 @@
         } catch { /* The lesson still works when Search is unavailable. */ }
       }
 
-      function extractVideoFromLookupResponse(data) {
+      function extractVideoFromLookupResponse(data, savedKey = "") {
         if (!data) return { found: false };
 
         // Expected response: an array of items. Empty array => not found.
@@ -641,7 +653,8 @@
         // { word, language, s3_key, operation_id, created_at }
         if (Array.isArray(data)) {
           if (data.length === 0) return { found: false };
-          const item = data[0] || null;
+          const item = savedKey ? data.find(record => record?.s3_key === savedKey) : data[0];
+          if (!item) return { found: false };
           const s3Key = item?.s3_key;
           const createdAt = item?.created_at ? String(item.created_at) : "";
           const operationId = item?.operation_id ? String(item.operation_id) : "";
@@ -652,6 +665,11 @@
         }
 
         // Fallback: tolerate object-shaped responses during rollout.
+        if (savedKey) {
+          const item = data.item || data;
+          if ((item.s3_key || item.s3Key || item.key) !== savedKey) return { found: false };
+          return { found: true, videoUrl: buildVideoUrl(savedKey), createdAt: item.created_at, operationId: item.operation_id, lesson: item };
+        }
         const videoUrl = data?.video_url || data?.url || data?.video;
         if (videoUrl && typeof videoUrl === "string") return { found: true, videoUrl, lesson: data };
 
@@ -666,7 +684,8 @@
 
       async function lookupVideo(request) {
         const data = await postJson(`${API_BASE}/lookup`, request);
-        return extractVideoFromLookupResponse(data);
+        const savedKey = new URLSearchParams(location.search).get("record") || "";
+        return extractVideoFromLookupResponse(data, savedKey);
       }
 
       async function queueGeneration(request) {
@@ -906,15 +925,19 @@
         }
       });
       $("recent-btn").addEventListener("click", () => {
-        const { language, primary_language } = readParams();
+        const { word, language, primary_language } = readParams();
         const url = new URL("recent.html", location.href);
+        if (word) url.searchParams.set("word", word);
         if (language) url.searchParams.set("lang", language);
         if (primary_language) url.searchParams.set("primary", primary_language);
+        const record = new URLSearchParams(location.search).get("record");
+        if (record) url.searchParams.set("record", record);
         location.href = url.toString();
       });
 
       // Initial load: check DB, then queue generation if missing.
-      loadOnce({ allowQueueGeneration: true });
+      const savedPage = new URLSearchParams(location.search);
+      loadOnce({ allowQueueGeneration: savedPage.get("saved") !== "1" && !savedPage.has("record") });
     </script>
   </body>
 </html>
