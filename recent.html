@@ -130,6 +130,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 12px;
+        flex-wrap: wrap;
       }
 
       .card-header h2 {
@@ -141,6 +142,8 @@
       .card-body {
         padding: 14px;
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        min-width: 0;
         gap: 12px;
       }
 
@@ -188,7 +191,14 @@
         font-weight: 700;
         font-size: 13px;
         cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        max-width: 100%;
+        text-decoration: none;
       }
+
+      .btn.small { padding: 8px 10px; font-size: 12px; }
 
       .btn.primary {
         border-color: color-mix(in srgb, var(--accent) 40%, var(--stroke));
@@ -207,6 +217,8 @@
 
       .list {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        min-width: 0;
         gap: 12px;
       }
 
@@ -215,34 +227,108 @@
         border-radius: var(--radius-sm);
         background: color-mix(in srgb, var(--panel-2) 65%, transparent);
         overflow: clip;
+        min-width: 0;
       }
 
       .item-top {
         padding: 10px 12px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
         border-bottom: 1px solid var(--stroke);
         background: color-mix(in srgb, var(--panel) 70%, transparent);
       }
 
-      .item-top strong {
+      .item-top h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+
+      .phonetic {
         font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+        overflow-wrap: anywhere;
       }
 
       .item-meta {
         font-size: 12px;
         color: var(--muted);
-        white-space: nowrap;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
 
-      video {
-        width: 100%;
-        height: auto;
-        display: block;
+      .item-meta > * { min-width: 0; }
+
+      .item-body {
+        min-width: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        padding: 12px;
+      }
+
+      .video-frame {
+        min-width: 0;
+        border-radius: var(--radius-sm);
+        overflow: hidden;
         background: #000;
       }
+
+      .video-frame video, .video-frame iframe {
+        width: 100%;
+        max-width: 100%;
+        height: auto;
+        max-height: 65vh;
+        aspect-ratio: 16 / 9;
+        object-fit: contain;
+        display: block;
+        background: #000;
+        border: 0;
+      }
+
+      .lesson {
+        min-width: 0;
+        border: 1px solid var(--stroke);
+        border-radius: 14px;
+        background: var(--panel-2);
+        padding: 12px;
+        overflow-wrap: anywhere;
+      }
+
+      .lesson dl { margin: 0; }
+      .lesson dt { font-weight: 750; }
+      .lesson dd { margin: 4px 0 12px; }
+      .lesson .translation { color: var(--muted); margin-top: -6px; }
+      .example-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .lesson-search, .lesson-version { color: inherit; }
+      .version-note { display: grid; gap: 5px; margin-top: 10px; }
+
+      .feedback-panel {
+        min-width: 0;
+        display: grid;
+        gap: 10px;
+        border: 1px solid var(--stroke);
+        border-radius: 12px;
+        padding: 12px;
+      }
+
+      .feedback-panel label { display: grid; gap: 6px; }
+      .feedback-panel textarea {
+        width: 100%;
+        min-height: 96px;
+        padding: 10px;
+        resize: vertical;
+        font: inherit;
+        font-size: 16px;
+        color: var(--text);
+        border: 1px solid var(--stroke);
+        border-radius: 12px;
+        background: var(--panel-2);
+      }
+
+      [hidden] { display: none !important; }
 
       .muted {
         color: var(--muted);
@@ -287,32 +373,113 @@
         </div>
       </main>
 
-      <footer>© GoLingo App</footer>
+      <footer>© GoLingo App <a href="https://www.golingoapp.com/" target="_blank" rel="noopener noreferrer" style="color: inherit">GoLingoApp.com</a></footer>
     </div>
 
+    <template id="recent-card">
+      <article class="item">
+        <div class="item-top">
+          <div>
+            <h3 class="word" dir="auto"></h3>
+            <div class="phonetic" dir="auto" hidden></div>
+          </div>
+          <div class="item-meta">
+            <span class="learning-language"></span>
+            <span class="primary-language" hidden></span>
+            <time class="created-at" hidden></time>
+          </div>
+        </div>
+        <div class="item-body">
+          <div class="video-frame" hidden>
+            <video controls playsinline preload="metadata" hidden></video>
+            <iframe title="GoLingo word video on YouTube" allow="encrypted-media; picture-in-picture" allowfullscreen hidden></iframe>
+          </div>
+          <div class="video-status muted" hidden></div>
+          <div class="lesson-status muted" aria-live="polite">Loading saved lesson…</div>
+          <section class="lesson" aria-label="Word lesson" hidden>
+            <dl>
+              <div data-row="word_translation" hidden><dt>Word translation</dt><dd data-field="word_translation" dir="auto"></dd></div>
+              <div data-row="pronunciation_tip" hidden><dt>Pronunciation tip</dt><dd data-field="pronunciation_tip" dir="auto"></dd></div>
+              <div data-row="definition" hidden>
+                <dt>Meaning</dt><dd data-field="definition" dir="auto" hidden></dd>
+                <dd data-field="definition_translation" class="translation" dir="auto" hidden></dd>
+              </div>
+              <div data-row="example_sentence" hidden>
+                <dt class="example-heading"><span>Example sentence</span><a class="btn primary small" data-golingo-add-example hidden>Add to GoLingo</a></dt>
+                <dd data-field="example_sentence" dir="auto" hidden></dd>
+                <dd data-field="example_translation" class="translation" dir="auto" hidden></dd>
+              </div>
+            </dl>
+            <a class="lesson-search" hidden>Open in GoLingo Search</a>
+            <div class="version-note" hidden>
+              <span class="muted">An earlier video may not have saved primary-language translations.</span>
+              <a class="lesson-version">Open updated lesson</a>
+            </div>
+          </section>
+          <div class="actions">
+            <a class="btn small open-lesson">Open Word Video</a>
+            <a class="btn small youtube-link" target="_blank" rel="noopener noreferrer" hidden>Watch on YouTube</a>
+            <div class="actions feedback-controls" hidden>
+              <button class="btn small vote-up" type="button" aria-label="Thumbs up vote">👍</button>
+              <button class="btn small vote-down" type="button" aria-label="Thumbs down vote">👎</button>
+              <button class="btn small feedback-toggle" type="button">Feedback</button>
+            </div>
+          </div>
+          <div class="feedback-panel" hidden>
+            <label>Your feedback<textarea placeholder="Type feedback…"></textarea></label>
+            <div class="actions">
+              <button class="btn primary small feedback-submit" type="button">Submit</button>
+              <button class="btn small feedback-cancel" type="button">Cancel</button>
+            </div>
+          </div>
+          <div class="feedback-status muted" aria-live="polite" hidden></div>
+        </div>
+      </article>
+    </template>
+
+    <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@4/dist/email.min.js" defer></script>
     <script>
       const API_BASE = "https://ln686uub5b.execute-api.us-east-1.amazonaws.com/prod/video-generation";
       const VIDEO_PREFIX = "https://d1vly1vxrll6os.cloudfront.net/";
+      const PHONETIC_API = "https://e86m6e34ra.execute-api.us-east-1.amazonaws.com/prod/";
+      const EMAILJS_TEMPLATE_ID = "template_b5e3z3s";
+      const EMAILJS_SERVICE_ID = "service_qog4aki";
+      const EMAILJS_PUBLIC_KEY = "h76eERmw-nGkCVvMQ";
 
       const $ = (id) => document.getElementById(id);
+      const cleanText = value => typeof value === "string" ? value.trim() : "";
+      const lessonFields = ["word_translation", "pronunciation_tip", "definition", "definition_translation", "example_sentence", "example_translation"];
+      const learningLanguageCodes = {
+        arabic: "ar", chinese: "zh-CHS", "chinese, traditional": "zh-CHT", "chinese, simplified": "zh-CHS",
+        czech: "cs", danish: "da", dutch: "nl", english: "en", finnish: "fi", french: "fr", german: "de",
+        greek: "el", hebrew: "he", hindi: "hi", hungarian: "hu", indonesian: "id", italian: "it",
+        japanese: "ja", korean: "ko", norwegian: "no", polish: "pl", portuguese: "pt", romanian: "ro",
+        russian: "ru", slovak: "sk", spanish: "es", swedish: "sv", thai: "th", turkish: "tr", ukrainian: "uk", vietnamese: "vi"
+      };
+      let detailObserver = null;
+      let recentVideos = [];
 
-      function normalizePrefix(prefix) {
-        const value = (prefix || "").trim();
-        if (!value) return "";
-        return value.endsWith("/") ? value : value + "/";
+      function languageLabel(value) {
+        return cleanText(value).replace(/\b[a-z]/g, letter => letter.toUpperCase());
+      }
+
+      function exampleLanguageCode(value) {
+        const name = cleanText(value).toLowerCase().replaceAll("_", "-");
+        if (Object.hasOwn(learningLanguageCodes, name)) return learningLanguageCodes[name];
+        if (name.startsWith("zh-hant") || ["zh-cht", "zh-tw", "zh-hk", "zh-mo"].includes(name)) return "zh-CHT";
+        const base = name.split("-")[0];
+        if (base === "zh") return "zh-CHS";
+        if (base === "nb" || base === "nn") return "no";
+        return Object.values(learningLanguageCodes).includes(base) ? base : "";
       }
 
       function buildVideoUrl(s3Key) {
-        if (!s3Key) return "";
-        return normalizePrefix(VIDEO_PREFIX) + s3Key;
+        return s3Key ? VIDEO_PREFIX + s3Key : "";
       }
 
-      function safeJsonStringify(value) {
-        try {
-          return JSON.stringify(value);
-        } catch {
-          return String(value);
-        }
+      function formattedDate(value) {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? cleanText(value) : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
       }
 
       function setStatus(state, text) {
@@ -326,9 +493,12 @@
 
       function readParams() {
         const params = new URLSearchParams(location.search);
-        const rawLanguage = (params.get("language") || params.get("lang") || "").trim();
-        const primaryLanguage = (params.get("primary") || "").trim();
-        return { language: rawLanguage, primary_language: primaryLanguage };
+        return {
+          word: cleanText(params.get("word")),
+          language: cleanText(params.get("language") || params.get("lang")),
+          primary_language: cleanText(params.get("primary")),
+          record: cleanText(params.get("record"))
+        };
       }
 
       async function postJson(url, body) {
@@ -350,20 +520,265 @@
         }
 
         if (!res.ok) {
-          const message = (json && (json.message || json.error)) ? (json.message || json.error) : `HTTP ${res.status}`;
-          const err = new Error(message);
-          err.status = res.status;
-          err.body = json;
-          throw err;
+          const detail = typeof json?.detail === "string" ? json.detail : json?.detail?.[0]?.msg;
+          const message = [detail, json?.message, json?.error]
+            .find(value => typeof value === "string" && value.trim()) || `HTTP ${res.status}`;
+          throw new Error(message);
         }
         return json;
       }
 
+      function wordPageUrl(row, { exact = true, primary = row.primary_language } = {}) {
+        const url = new URL("index.html", location.href);
+        if (row.word) url.searchParams.set("word", row.word);
+        if (row.language) url.searchParams.set("lang", languageLabel(row.language));
+        if (primary) url.searchParams.set("primary", languageLabel(primary));
+        if (exact && row.s3_key) url.searchParams.set("record", row.s3_key);
+        url.searchParams.set("saved", "1");
+        return url.href;
+      }
+
+      function lookupRows(data) {
+        if (Array.isArray(data)) return data;
+        if (Array.isArray(data?.items)) return data.items;
+        if (Array.isArray(data?.videos)) return data.videos;
+        return data?.item ? [data.item] : data?.s3_key ? [data] : [];
+      }
+
+      function cachedRequest(cache, key, request) {
+        if (!cache.has(key)) {
+          const pending = request();
+          cache.set(key, pending);
+          pending.catch(() => {
+            if (cache.get(key) === pending) cache.delete(key);
+          });
+        }
+        return cache.get(key);
+      }
+
+      async function lookupSavedLesson(row, cache) {
+        if (row.operation_id && lessonFields.every(field => Object.hasOwn(row, field))) return row;
+        const partialLesson = lessonFields.some(field => cleanText(row[field])) ? row : null;
+        if (!row.word || !row.language) return partialLesson;
+        const request = { word: row.word, language: row.language };
+        if (row.primary_language) request.primary_language = row.primary_language;
+        try {
+          const data = await cachedRequest(cache, JSON.stringify(request), () => postJson(`${API_BASE}/lookup`, request));
+          const records = lookupRows(data);
+          return records.find(record => row.s3_key && record.s3_key === row.s3_key)
+            || records.find(record => row.operation_id && record.operation_id === row.operation_id)
+            || partialLesson;
+        } catch (error) {
+          if (partialLesson) return partialLesson;
+          throw error;
+        }
+      }
+
+      async function loadPhonetic(card, row, cache) {
+        if (!row.word || !row.language) return;
+        const request = { word: row.word, lang: languageLabel(row.language) };
+        try {
+          const data = await cachedRequest(cache, JSON.stringify(request), () => postJson(PHONETIC_API, request));
+          const result = cleanText(data?.body?.result ?? data?.result ?? data?.body?.phonetic ?? data?.phonetic);
+          if (!card.isConnected || !result) return;
+          const phonetic = card.querySelector(".phonetic");
+          phonetic.textContent = result;
+          phonetic.hidden = false;
+        } catch {
+          // The stored lesson is available even if phonetics cannot be loaded.
+        }
+      }
+
+      function renderVideo(card, row, record = {}) {
+        const frame = card.querySelector(".video-frame");
+        const video = frame.querySelector("video");
+        const youtube = frame.querySelector("iframe");
+        const note = card.querySelector(".video-status");
+        const url = buildVideoUrl(row.s3_key || record.s3_key);
+        const youtubeId = cleanText(record.youtube_video_id || row.youtube_video_id);
+        const youtubeLink = card.querySelector(".youtube-link");
+        if (/^[A-Za-z0-9_-]{11}$/.test(youtubeId)) {
+          youtubeLink.href = `https://www.youtube.com/watch?v=${youtubeId}`;
+          youtubeLink.hidden = false;
+          if (!url && youtube.hidden) {
+            youtube.src = `https://www.youtube.com/embed/${youtubeId}`;
+            youtube.hidden = false;
+          }
+        }
+        if (url && video.hidden) {
+          video.src = url;
+          video.hidden = false;
+        }
+        if (url && !youtube.hidden) {
+          youtube.removeAttribute("src");
+          youtube.hidden = true;
+        }
+        frame.hidden = video.hidden && youtube.hidden;
+        note.hidden = !frame.hidden;
+        note.textContent = frame.hidden ? "This saved video is unavailable." : "";
+      }
+
+      function installAddAction(card, row, record, sentence) {
+        const add = card.querySelector("[data-golingo-add-example]");
+        const language = exampleLanguageCode(record.language || row.language);
+        if (!sentence || !language) return;
+        add.href = `GoLingo://add-sentence?text=${encodeURIComponent(sentence)}&language=${encodeURIComponent(language)}`;
+        add.textContent = window.goLingoRecentExampleLabel || "Add to GoLingo";
+        add.hidden = false;
+        add.addEventListener("click", event => {
+          const bridge = window.webkit?.messageHandlers?.goLingoWordVideo;
+          if (typeof bridge?.postMessage !== "function") return;
+          event.preventDefault();
+          if (window.goLingoRecentExampleBridge === true) {
+            bridge.postMessage({ type: "addExample", sentence, language });
+          } else {
+            // Earlier app builds support the same Add action on the individual lesson page.
+            const url = new URL(wordPageUrl(row));
+            url.hash = "example-row";
+            location.href = url.href;
+          }
+        });
+      }
+
+      function renderLesson(card, row, record) {
+        const lesson = card.querySelector(".lesson");
+        const fields = {};
+        for (const field of lessonFields) {
+          fields[field] = cleanText(record[field]);
+          const element = lesson.querySelector(`[data-field="${field}"]`);
+          element.textContent = fields[field];
+          element.hidden = !fields[field];
+        }
+        lesson.querySelector('[data-row="word_translation"]').hidden = !fields.word_translation;
+        lesson.querySelector('[data-row="pronunciation_tip"]').hidden = !fields.pronunciation_tip;
+        lesson.querySelector('[data-row="definition"]').hidden = !fields.definition && !fields.definition_translation;
+        lesson.querySelector('[data-row="example_sentence"]').hidden = !fields.example_sentence && !fields.example_translation;
+        lesson.hidden = !Object.values(fields).some(Boolean);
+
+        installAddAction(card, row, record, fields.example_sentence);
+        const search = lesson.querySelector(".lesson-search");
+        if (fields.example_sentence && record.search_url) {
+          try {
+            const url = new URL(record.search_url);
+            if (url.origin === "https://search.golingoapp.com") {
+              search.href = url.href;
+              search.hidden = false;
+            }
+          } catch { /* Keep the stored lesson available without the link. */ }
+        }
+
+        const requestedPrimary = readParams().primary_language;
+        if (!record.primary_language && requestedPrimary && !fields.word_translation && !fields.example_translation) {
+          const note = lesson.querySelector(".version-note");
+          const version = note.querySelector(".lesson-version");
+          note.querySelector("span").textContent = `This earlier video has no saved ${languageLabel(requestedPrimary)} translation.`;
+          version.href = wordPageUrl(row, { exact: false, primary: requestedPrimary });
+          version.textContent = `Open ${languageLabel(requestedPrimary)} lesson`;
+          note.hidden = false;
+        }
+
+        const status = card.querySelector(".lesson-status");
+        status.hidden = !lesson.hidden;
+        status.textContent = lesson.hidden ? "No lesson text was saved for this video." : "";
+      }
+
+      function initEmailJs() {
+        try {
+          if (typeof window.emailjs?.init !== "function") return;
+          try { window.emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY }); }
+          catch { window.emailjs.init(EMAILJS_PUBLIC_KEY); }
+        } catch { /* Feedback can still be saved through the API. */ }
+      }
+
+      function sendFeedbackEmail(word, message) {
+        if (typeof window.emailjs?.send !== "function") return Promise.resolve();
+        return window.emailjs.send(EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, { word, message }, { publicKey: EMAILJS_PUBLIC_KEY });
+      }
+
+      function installFeedbackActions(card, row, record) {
+        const group = card.querySelector(".feedback-controls");
+        const panel = card.querySelector(".feedback-panel");
+        const input = panel.querySelector("textarea");
+        const status = card.querySelector(".feedback-status");
+        const controls = [...group.querySelectorAll("button"), ...panel.querySelectorAll("button")];
+        const request = {
+          word: record.word || row.word,
+          language: record.language || row.language,
+          primary_language: record.primary_language || null,
+          operation_id: record.operation_id || null
+        };
+        let busy = false;
+        function report(message) {
+          status.textContent = message;
+          status.hidden = false;
+        }
+        async function submit(values, emailMessage, successMessage) {
+          if (busy) return false;
+          busy = true;
+          controls.forEach(button => { button.disabled = true; });
+          try {
+            await postJson(`${API_BASE}/feedback`, { ...request, ...values });
+            Promise.resolve().then(() => sendFeedbackEmail(request.word, emailMessage)).catch(() => {});
+            report(successMessage);
+            return true;
+          } catch {
+            report("Could not submit feedback. Try again later.");
+            return false;
+          } finally {
+            busy = false;
+            controls.forEach(button => { button.disabled = false; });
+          }
+        }
+        group.querySelector(".vote-up").addEventListener("click", () => submit({ vote: 1 }, "User clicked thumbs up.", "Thanks for the vote!"));
+        group.querySelector(".vote-down").addEventListener("click", () => submit({ vote: -1 }, "User clicked thumbs down.", "Thanks for the vote!"));
+        group.querySelector(".feedback-toggle").addEventListener("click", () => {
+          panel.hidden = !panel.hidden;
+          if (!panel.hidden) input.focus();
+        });
+        panel.querySelector(".feedback-cancel").addEventListener("click", () => {
+          panel.hidden = true;
+          input.value = "";
+        });
+        panel.querySelector(".feedback-submit").addEventListener("click", async () => {
+          const feedback = cleanText(input.value);
+          if (!feedback) {
+            report("Please enter feedback before submitting.");
+            return;
+          }
+          if (await submit({ feedback }, `User sent some feedback as: ${feedback}`, "Thanks for the feedback!")) {
+            input.value = "";
+            panel.hidden = true;
+          }
+        });
+        group.hidden = false;
+      }
+
+      async function loadCardDetails(card, row, lessonCache, phoneticCache) {
+        if (!card.isConnected) return;
+        loadPhonetic(card, row, phoneticCache);
+        const status = card.querySelector(".lesson-status");
+        try {
+          const record = await lookupSavedLesson(row, lessonCache);
+          if (!card.isConnected) return;
+          if (!record) {
+            status.textContent = "Saved lesson details are unavailable for this video.";
+            return;
+          }
+          renderVideo(card, row, record);
+          renderLesson(card, row, record);
+          installFeedbackActions(card, row, record);
+        } catch {
+          if (card.isConnected) status.textContent = "Could not load the saved lesson. Refresh to try again.";
+        }
+      }
+
       function renderRecentList(videos) {
         const list = $("recent-list");
-        list.innerHTML = "";
+        detailObserver?.disconnect();
+        list.replaceChildren();
+        recentVideos = Array.isArray(videos) ? videos.filter(row => row && typeof row === "object") : [];
 
-        if (!Array.isArray(videos) || videos.length === 0) {
+        if (!recentVideos.length) {
           const empty = document.createElement("div");
           empty.className = "muted";
           empty.textContent = "No recent videos returned.";
@@ -371,52 +786,44 @@
           return;
         }
 
-        for (const v of videos) {
-          const word = v?.word ?? "";
-          const language = v?.language ?? "";
-          const primaryLanguage = v?.primary_language ?? "";
-          const createdAt = v?.created_at ?? "";
-          const s3Key = v?.s3_key ?? "";
-          const url = s3Key ? buildVideoUrl(s3Key) : "";
-
-          const item = document.createElement("div");
-          item.className = "item";
-
-          const top = document.createElement("div");
-          top.className = "item-top";
-
-          const left = document.createElement("div");
-          const strong = document.createElement("strong");
-          strong.textContent = word ? String(word) : "(unknown word)";
-          left.appendChild(strong);
-          top.appendChild(left);
-
-          const meta = document.createElement("div");
-          meta.className = "item-meta";
-          const parts = [];
-          if (language) parts.push(String(language));
-          if (primaryLanguage) parts.push(`Primary: ${primaryLanguage}`);
-          if (createdAt) parts.push(String(createdAt));
-          meta.textContent = parts.join(" • ");
-          top.appendChild(meta);
-
-          item.appendChild(top);
-
-          if (url) {
-            const video = document.createElement("video");
-            video.controls = true;
-            video.preload = "metadata";
-            video.src = url;
-            item.appendChild(video);
-          } else {
-            const note = document.createElement("div");
-            note.className = "muted";
-            note.style.padding = "10px 12px 12px";
-            note.textContent = "Missing s3_key for this item.";
-            item.appendChild(note);
+        const lessonCache = new Map();
+        const phoneticCache = new Map();
+        const pendingCards = new Map();
+        // Load the saved details as cards approach the viewport, and reuse identical lookups.
+        const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            observer.unobserve(entry.target);
+            const load = pendingCards.get(entry.target);
+            pendingCards.delete(entry.target);
+            if (load) load();
           }
+        }, { rootMargin: "400px 0px" }) : null;
+        detailObserver = observer;
 
-          list.appendChild(item);
+        for (const row of recentVideos) {
+          const card = $("recent-card").content.firstElementChild.cloneNode(true);
+          card.querySelector(".word").textContent = cleanText(row.word) || "Unknown word";
+          card.querySelector(".learning-language").textContent = languageLabel(row.language);
+          const primary = card.querySelector(".primary-language");
+          primary.textContent = `Primary: ${languageLabel(row.primary_language)}`;
+          primary.hidden = !row.primary_language;
+          const time = card.querySelector(".created-at");
+          time.textContent = row.created_at ? formattedDate(row.created_at) : "";
+          time.hidden = !row.created_at;
+          if (row.created_at) time.dateTime = row.created_at;
+          const open = card.querySelector(".open-lesson");
+          open.href = wordPageUrl(row);
+          open.hidden = !row.word || !row.language;
+          renderVideo(card, row);
+          list.appendChild(card);
+          const load = () => loadCardDetails(card, row, lessonCache, phoneticCache);
+          if (observer) {
+            pendingCards.set(card, load);
+            observer.observe(card);
+          } else {
+            load();
+          }
         }
       }
 
@@ -432,11 +839,11 @@
           renderRecentList(videos);
           setStatus("ok", "Loaded");
         } catch (err) {
-          $("recent-list").innerHTML = "";
+          detailObserver?.disconnect();
+          $("recent-list").replaceChildren();
           const msg = document.createElement("div");
           msg.className = "muted";
-          const details = err?.body ? ` (${safeJsonStringify(err.body)})` : "";
-          msg.textContent = `Error: ${err.message}${details}`;
+          msg.textContent = `Error: ${err.message}`;
           $("recent-list").appendChild(msg);
           setStatus("bad", "Error");
         } finally {
@@ -445,10 +852,20 @@
       }
 
       $("back-btn").addEventListener("click", () => {
-        location.href = "index.html";
+        try {
+          const referrer = new URL(document.referrer);
+          if (history.length > 1 && referrer.origin === location.origin && ["/", "/index.html"].includes(referrer.pathname)) {
+            history.back();
+            return;
+          }
+        } catch { /* The page can also be opened directly. */ }
+        const { word, language, primary_language, record } = readParams();
+        const previous = word && language ? { word, language, primary_language, s3_key: record } : recentVideos.find(row => row?.word && row?.language);
+        location.href = previous ? wordPageUrl(previous) : "index.html?saved=1";
       });
       $("refresh-btn").addEventListener("click", refreshRecent);
 
+      document.addEventListener("DOMContentLoaded", initEmailJs, { once: true });
       refreshRecent();
     </script>
   </body>
