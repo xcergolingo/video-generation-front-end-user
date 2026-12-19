@@ -327,7 +327,8 @@
       function readParams() {
         const params = new URLSearchParams(location.search);
         const rawLanguage = (params.get("language") || params.get("lang") || "").trim();
-        return { language: rawLanguage };
+        const primaryLanguage = (params.get("primary") || "").trim();
+        return { language: rawLanguage, primary_language: primaryLanguage };
       }
 
       async function postJson(url, body) {
@@ -373,6 +374,7 @@
         for (const v of videos) {
           const word = v?.word ?? "";
           const language = v?.language ?? "";
+          const primaryLanguage = v?.primary_language ?? "";
           const createdAt = v?.created_at ?? "";
           const s3Key = v?.s3_key ?? "";
           const url = s3Key ? buildVideoUrl(s3Key) : "";
@@ -393,6 +395,7 @@
           meta.className = "item-meta";
           const parts = [];
           if (language) parts.push(String(language));
+          if (primaryLanguage) parts.push(`Primary: ${primaryLanguage}`);
           if (createdAt) parts.push(String(createdAt));
           meta.textContent = parts.join(" • ");
           top.appendChild(meta);
@@ -421,8 +424,9 @@
         setStatus("", "Loading…");
         $("refresh-btn").disabled = true;
         try {
-          const { language } = readParams();
+          const { language, primary_language } = readParams();
           const body = language ? { language } : {};
+          if (primary_language) body.primary_language = primary_language;
           const data = await postJson(`${API_BASE}/recent`, body);
           const videos = data?.videos ?? data ?? [];
           renderRecentList(videos);

@@ -172,6 +172,8 @@
       .lesson dt { font-weight: 750; }
       .lesson dd { margin: 4px 0 12px; }
       .lesson dl { margin: 0; }
+      .lesson .translation { color: var(--muted); margin-top: -6px; }
+      [hidden] { display: none !important; }
 
       .meta {
         display: flex;
@@ -366,6 +368,9 @@
               <span style="opacity: 0.85">Language</span>
               <span id="language-pill" style="font-weight: 800">English</span>
             </span>
+            <span class="pill" id="primary-pill" hidden>
+              <span>Primary</span><span id="primary-language" style="font-weight: 800"></span>
+            </span>
           </div>
 
           <div class="video-frame" id="video-frame" hidden>
@@ -376,8 +381,10 @@
 
           <section id="lesson" class="lesson" aria-label="Word lesson" hidden>
             <dl>
-              <div id="definition-row" hidden><dt>Meaning</dt><dd id="definition" dir="auto"></dd></div>
-              <div id="example-row" hidden><dt>Example sentence</dt><dd id="example" dir="auto"></dd></div>
+              <div id="word-translation-row" hidden><dt>Word translation</dt><dd id="word-translation" dir="auto"></dd></div>
+              <div id="pronunciation-row" hidden><dt>Pronunciation tip</dt><dd id="pronunciation-tip" dir="auto"></dd></div>
+              <div id="definition-row" hidden><dt>Meaning</dt><dd id="definition" dir="auto"></dd><dd id="definition-translation" class="translation" dir="auto" hidden></dd></div>
+              <div id="example-row" hidden><dt>Example sentence</dt><dd id="example" dir="auto"></dd><dd id="example-translation" class="translation" dir="auto" hidden></dd></div>
             </dl>
             <a id="lesson-search" hidden>Open in GoLingo Search</a>
           </section>
@@ -386,6 +393,7 @@
 
           <div class="actions">
             <button id="refresh-btn" class="btn primary" type="button">Refresh</button>
+            <button id="generate-version-btn" class="btn primary" type="button" hidden>Generate updated lesson</button>
             <button id="thumbs-up-btn" class="btn small" type="button" aria-label="Thumbs up vote">
               👍
             </button>
@@ -517,12 +525,14 @@
 
         const rawWord = (params.get("word") || "").trim();
         const word = rawWord || "apple";
-
-        return { word, language };
+        const primary = params.get("primary")?.trim();
+        return primary ? { word, language, primary_language: primary } : { word, language };
       }
 
-      function renderHeader({ word, language }) {
+      function renderHeader({ word, language, primary_language }) {
         $("language-pill").textContent = language;
+        $("primary-pill").hidden = !primary_language;
+        $("primary-language").textContent = primary_language || "";
         $("title").textContent = `“${word}”`;
         $("phonetic").textContent = "";
         $("subtitle").textContent = "Watch a video to practice pronouncing this word.";
@@ -561,11 +571,23 @@
       function renderLesson(lesson) {
         const definition = typeof lesson?.definition === "string" ? lesson.definition.trim() : "";
         const example = typeof lesson?.example_sentence === "string" ? lesson.example_sentence.trim() : "";
-        $("lesson").hidden = !definition && !example;
+        const wordTranslation = lesson?.word_translation || "";
+        const pronunciation = lesson?.pronunciation_tip || "";
+        const definitionTranslation = lesson?.definition_translation || "";
+        const exampleTranslation = lesson?.example_translation || "";
+        $("lesson").hidden = !definition && !example && !wordTranslation && !pronunciation;
+        $("word-translation-row").hidden = !wordTranslation;
+        $("word-translation").textContent = wordTranslation;
+        $("pronunciation-row").hidden = !pronunciation;
+        $("pronunciation-tip").textContent = pronunciation;
         $("definition-row").hidden = !definition;
         $("example-row").hidden = !example;
         $("definition").textContent = definition;
         $("example").textContent = example;
+        $("definition-translation").textContent = definitionTranslation;
+        $("definition-translation").hidden = !definitionTranslation;
+        $("example-translation").textContent = exampleTranslation;
+        $("example-translation").hidden = !exampleTranslation;
         if (example) $("subtitle").textContent = "Hear the word and see how it’s used.";
         const link = $("lesson-search");
         link.hidden = true;
@@ -611,13 +633,14 @@
         return { found: false };
       }
 
-      async function lookupVideo({ word, language }) {
-        const data = await postJson(`${API_BASE}/lookup`, { word, language });
+      async function lookupVideo(request) {
+        const data = await postJson(`${API_BASE}/lookup`, request);
         return extractVideoFromLookupResponse(data);
       }
 
-      async function queueGeneration({ word, language }) {
-        await postJson(`${API_BASE}/generate`, { word, language });
+      async function queueGeneration(request) {
+        const result = await postJson(`${API_BASE}/generate`, request);
+        return result?.operation_id || "";
       }
 
       function extractPhoneticFromResponse(data) {
@@ -652,28 +675,37 @@
         }
       }
 
+      function displayedRequest() {
+        const { word, language } = readParams();
+        return { word, language, primary_language: displayedLesson?.primary_language || null,
+                 operation_id: displayedLesson?.operation_id || null };
+      }
+
       async function sendVote(vote) {
-        const request = readParams();
-        await postJson(`${API_BASE}/feedback`, { ...request, vote });
+        await postJson(`${API_BASE}/feedback`, { ...displayedRequest(), vote });
       }
 
       async function sendFeedback(feedback) {
-        const request = readParams();
-        await postJson(`${API_BASE}/feedback`, { ...request, feedback });
+        await postJson(`${API_BASE}/feedback`, { ...displayedRequest(), feedback });
       }
 
       let generationRequested = false;
       let canRetryGeneration = false;
+      let queuedOperation = "";
+      let displayedLesson = null;
 
-      async function loadOnce({ allowQueueGeneration }) {
+      async function loadOnce({ allowQueueGeneration, requestUpdate = false }) {
         const request = readParams();
         renderHeader(request);
         loadPhonetic(request);
         hideVideo();
         renderLesson(null);
+        displayedLesson = null;
 
         const message = $("message");
         const refreshButton = $("refresh-btn");
+        const updateButton = $("generate-version-btn");
+        updateButton.hidden = true;
         canRetryGeneration = false;
         setStatus("", "Checking library…");
         message.textContent = "";
@@ -689,15 +721,34 @@
           }
 
           if (result?.found) {
-            generationRequested = false;
+            displayedLesson = result.lesson;
             showVideo(result.videoUrl, result.lesson?.youtube_video_id);
             renderLesson(result.lesson);
-            setStatus("ok", "Ready");
-            const when = result.createdAt ? ` (${result.createdAt})` : "";
-            message.textContent = result.videoUrl
-              ? `Found an existing video.${when}`
-              : "This video is currently unavailable.";
-            return;
+            const matchingVersion = !request.primary_language || result.lesson?.matches_requested_version === true;
+            if (matchingVersion) {
+              generationRequested = false;
+              queuedOperation = "";
+              setStatus("ok", "Ready");
+              const when = result.createdAt ? ` (${result.createdAt})` : "";
+              message.textContent = result.videoUrl ? `Found an existing video.${when}` : "This video is currently unavailable.";
+              return;
+            }
+            if (generationRequested && queuedOperation && result.operationId === queuedOperation) {
+              generationRequested = false;
+              queuedOperation = "";
+            }
+            if (generationRequested) {
+              setStatus("", "Generating…");
+              message.textContent = `Your ${request.primary_language} lesson is being generated. You can watch the available video while you wait.`;
+              return;
+            }
+            if (!requestUpdate) {
+              setStatus("ok", "Video available");
+              message.textContent = `Generate a new lesson with pronunciation guidance and translations in ${request.primary_language}.`;
+              updateButton.textContent = `Generate ${request.primary_language} lesson`;
+              updateButton.hidden = false;
+              return;
+            }
           }
 
           if (generationRequested || !allowQueueGeneration) {
@@ -709,7 +760,7 @@
           setStatus("", "Queuing…");
           generationRequested = true;
           try {
-            await queueGeneration(request);
+            queuedOperation = await queueGeneration(request);
             setStatus("", "Generating…");
             message.textContent = "Your video is being generated. Refresh in a few minutes to check.";
           } catch (error) {
@@ -719,6 +770,7 @@
             if (canRetryGeneration) {
               generationRequested = false;
               refreshButton.textContent = "Try Again";
+              if (displayedLesson) updateButton.hidden = false;
             }
             message.textContent = error.status
               ? error.message
@@ -737,6 +789,7 @@
       initEmailJs();
 
       $("refresh-btn").addEventListener("click", () => loadOnce({ allowQueueGeneration: canRetryGeneration }));
+      $("generate-version-btn").addEventListener("click", () => loadOnce({ allowQueueGeneration: true, requestUpdate: true }));
       $("thumbs-up-btn").addEventListener("click", async () => {
         $("thumbs-up-btn").disabled = true;
         $("thumbs-down-btn").disabled = true;
@@ -814,9 +867,10 @@
         }
       });
       $("recent-btn").addEventListener("click", () => {
-        const { language } = readParams();
+        const { language, primary_language } = readParams();
         const url = new URL("recent.html", location.href);
         if (language) url.searchParams.set("lang", language);
+        if (primary_language) url.searchParams.set("primary", primary_language);
         location.href = url.toString();
       });
 
