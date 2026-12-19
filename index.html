@@ -173,6 +173,8 @@
       .lesson dd { margin: 4px 0 12px; }
       .lesson dl { margin: 0; }
       .lesson .translation { color: var(--muted); margin-top: -6px; }
+      .example-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      #golingo-add-example { text-decoration: none; flex-shrink: 0; white-space: normal; }
       [hidden] { display: none !important; }
 
       .meta {
@@ -384,7 +386,10 @@
               <div id="word-translation-row" hidden><dt>Word translation</dt><dd id="word-translation" dir="auto"></dd></div>
               <div id="pronunciation-row" hidden><dt>Pronunciation tip</dt><dd id="pronunciation-tip" dir="auto"></dd></div>
               <div id="definition-row" hidden><dt>Meaning</dt><dd id="definition" dir="auto"></dd><dd id="definition-translation" class="translation" dir="auto" hidden></dd></div>
-              <div id="example-row" hidden><dt>Example sentence</dt><dd id="example" dir="auto"></dd><dd id="example-translation" class="translation" dir="auto" hidden></dd></div>
+              <div id="example-row" hidden>
+                <dt class="example-heading"><span>Example sentence</span><a id="golingo-add-example" class="btn primary small" hidden>Add to GoLingo</a></dt>
+                <dd id="example" dir="auto"></dd><dd id="example-translation" class="translation" dir="auto" hidden></dd>
+              </div>
             </dl>
             <a id="lesson-search" hidden>Open in GoLingo Search</a>
           </section>
@@ -568,6 +573,24 @@
         return status === 404 || status === 405;
       }
 
+      const learningLanguageCodes = {
+        arabic: "ar", chinese: "zh-CHS", "chinese, traditional": "zh-CHT", "chinese, simplified": "zh-CHS",
+        czech: "cs", danish: "da", dutch: "nl", english: "en", finnish: "fi", french: "fr", german: "de",
+        greek: "el", hebrew: "he", hindi: "hi", hungarian: "hu", indonesian: "id", italian: "it",
+        japanese: "ja", korean: "ko", norwegian: "no", polish: "pl", portuguese: "pt", romanian: "ro",
+        russian: "ru", slovak: "sk", spanish: "es", swedish: "sv", thai: "th", turkish: "tr", ukrainian: "uk", vietnamese: "vi"
+      };
+
+      function exampleLanguageCode(value) {
+        const name = String(value || "").trim().toLowerCase().replaceAll("_", "-");
+        if (typeof learningLanguageCodes[name] === "string") return learningLanguageCodes[name];
+        if (name.startsWith("zh-hant") || ["zh-cht", "zh-tw", "zh-hk", "zh-mo"].includes(name)) return "zh-CHT";
+        const base = name.split("-")[0];
+        if (base === "zh") return "zh-CHS";
+        if (base === "nb" || base === "nn") return "no";
+        return Object.values(learningLanguageCodes).includes(base) ? base : "";
+      }
+
       function renderLesson(lesson) {
         const definition = typeof lesson?.definition === "string" ? lesson.definition.trim() : "";
         const example = typeof lesson?.example_sentence === "string" ? lesson.example_sentence.trim() : "";
@@ -588,6 +611,14 @@
         $("definition-translation").hidden = !definitionTranslation;
         $("example-translation").textContent = exampleTranslation;
         $("example-translation").hidden = !exampleTranslation;
+        const add = $("golingo-add-example");
+        const languageCode = exampleLanguageCode(lesson?.language || readParams().language);
+        add.hidden = !example || !languageCode;
+        if (add.hidden) {
+          add.removeAttribute("href");
+        } else {
+          add.href = `GoLingo://add-sentence?text=${encodeURIComponent(example)}&language=${encodeURIComponent(languageCode)}`;
+        }
         if (example) $("subtitle").textContent = "Hear the word and see how it’s used.";
         const link = $("lesson-search");
         link.hidden = true;
@@ -788,6 +819,14 @@
 
       initEmailJs();
 
+      $("golingo-add-example").addEventListener("click", event => {
+        const bridge = window.webkit?.messageHandlers?.goLingoWordVideo;
+        const sentence = $("example").textContent.trim();
+        if (sentence && typeof bridge?.postMessage === "function") {
+          event.preventDefault();
+          bridge.postMessage({ type: "addExample", sentence });
+        }
+      });
       $("refresh-btn").addEventListener("click", () => loadOnce({ allowQueueGeneration: canRetryGeneration }));
       $("generate-version-btn").addEventListener("click", () => loadOnce({ allowQueueGeneration: true, requestUpdate: true }));
       $("thumbs-up-btn").addEventListener("click", async () => {
